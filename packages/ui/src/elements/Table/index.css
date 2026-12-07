@@ -174,9 +174,8 @@
     inline-size: var(--spacer-3);
   }
 
-  .table--nested-docs .tree-item[data-variant='default'] {
-    --tree-arm-length: var(--spacer-2);
-    --tree-content-offset: var(--spacer-2);
+  .table--nested-docs .tree-item {
+    --tree-gutter: calc(var(--spacer-2) * -1);
   }
 
   [dir='rtl'] .table thead th {

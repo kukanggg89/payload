@@ -9,19 +9,14 @@ import type {
   ListViewServerPropsOnly,
   PaginatedDocs,
   PayloadComponent,
-  QueryPreset,
-  SanitizedCollectionPermission,
 } from 'payload'
 
 import { canReadNestedDocsTree, docAccessOperation } from 'payload'
 import {
   appendDateTimezoneSelectFields,
   combineWhereConstraints,
-  formatAdminURL,
   isNumber,
   mergeListSearchAndWhere,
-  transformColumnsToPreferences,
-  transformColumnsToSearchParams,
 } from 'payload/shared'
 import React, { Fragment } from 'react'
 
@@ -37,18 +32,18 @@ import {
 } from '../../exports/client/index.js'
 /* eslint-enable payload/no-imports-from-exports-dir */
 import { getColumns } from '../../utilities/getColumns.js'
-import { getDocumentPermissions } from '../../utilities/getDocumentPermissions.js'
 import { getDocumentThumbnailPopulate } from '../../utilities/getDocumentThumbnailPopulate.js'
 import { getDocumentThumbnailSelect } from '../../utilities/getDocumentThumbnailSelect.js'
 import { renderFilters, renderTable } from '../../utilities/renderTable.js'
 import { enrichDocsWithVersionStatus } from './enrichDocsWithVersionStatus.js'
+import { getDocumentLayout } from './getDocumentLayout.js'
+import { getListViewProps } from './getListViewProps.js'
+import { getListViewQuery } from './getListViewQuery.js'
 import { getNestedDocsRootWhere } from './getNestedDocsRootWhere.js'
 import { handleGroupBy } from './handleGroupBy.js'
 import { handleHierarchy } from './handleHierarchy.js'
-import { renderListViewSlots } from './renderListViewSlots.js'
 import { resolveAllFilterOptions } from './resolveAllFilterOptions.js'
 import { resolveDocumentListItemURL } from './resolveDocumentListItemURL.js'
-import { resolveListPreferences } from './resolveListPreferences.js'
 import { transformColumnsToSelect } from './transformColumnsToSelect.js'
 import './index.css'
 
@@ -99,133 +94,28 @@ export const renderListView = async (
     clientConfig,
     ComponentOverride,
     customCellProps,
-    disableBulkDelete,
-    disableBulkEdit,
-    disableQueryPresets,
     drawerSlug,
     enableRowSelections,
     initPageResult,
-    overrideEntityVisibility,
-    params,
-    query: queryFromArgs,
     searchParams,
     trash,
-    user: userWithReadAccess,
     viewType,
   } = args
 
-  const {
-    collectionConfig,
-    collectionConfig: { slug: collectionSlug },
-    locale: fullLocale,
-    permissions,
-    req,
-    req: {
-      i18n,
-      payload,
-      payload: { config },
-      query: queryFromReq,
-      user,
-    },
-    visibleEntities,
-  } = initPageResult
-  const {
-    routes: { admin: adminRoute },
-  } = config
-
-  if (
-    !collectionConfig ||
-    !permissions?.collections?.[collectionSlug]?.read ||
-    (!visibleEntities.collections.includes(collectionSlug) && !overrideEntityVisibility)
-  ) {
-    throw new Error('not-found')
-  }
-
-  const query: ListQuery = { ...(queryFromArgs || queryFromReq) }
+  const { collectionConfig, permissions, req } = initPageResult
+  const { i18n, payload, user } = req
   const hasTreeLayout =
     canReadNestedDocsTree({ collectionConfig }) && viewType === 'list' && !drawerSlug
 
-  query.queryByGroup =
-    query?.queryByGroup && typeof query.queryByGroup === 'string'
-      ? JSON.parse(query.queryByGroup)
-      : query?.queryByGroup
-
-  const { collectionPreferences, isSavedTreeLayout } = await resolveListPreferences({
-    collectionSlug,
-    hasTreeLayout,
+  const {
+    baseFilter: baseFilterConstraint,
+    collectionPreferences,
+    columnPreference,
     query,
-    req,
-  })
-  const documentLayout =
-    collectionPreferences?.documentLayout === 'tree' && !hasTreeLayout
-      ? 'table'
-      : collectionPreferences?.documentLayout
-
-  let queryPreset: QueryPreset | undefined
-  let queryPresetPermissions: SanitizedCollectionPermission | undefined =
-    permissions?.collections?.['payload-query-presets']
-
-  const activePreset = isSavedTreeLayout ? query.preset : collectionPreferences?.preset
-
-  if (activePreset) {
-    try {
-      queryPreset = (await payload.findByID({
-        id: activePreset,
-        collection: 'payload-query-presets',
-        depth: 0,
-        overrideAccess: false,
-        user,
-      })) as QueryPreset
-
-      if (queryPreset) {
-        queryPresetPermissions = (
-          await getDocumentPermissions({
-            id: queryPreset.id,
-            collectionConfig: req.payload.collections['payload-query-presets'].config,
-            data: queryPreset,
-            req,
-          })
-        )?.docPermissions
-      }
-    } catch (err) {
-      req.payload.logger.error(`Error fetching query preset or preset permissions: ${err}`)
-    }
-  }
-
-  query.preset = queryPreset?.id
-  if (queryPreset?.where && !query.where) {
-    query.where = queryPreset.where
-  }
-  query.groupBy =
-    query.groupBy ??
-    queryPreset?.groupBy ??
-    (isSavedTreeLayout ? undefined : collectionPreferences?.groupBy)
-
-  const columnPreference = query.columns
-    ? transformColumnsToPreferences(query.columns)
-    : (queryPreset?.columns ?? collectionPreferences?.columns)
-  query.columns = transformColumnsToSearchParams(columnPreference)
-
-  query.page = isNumber(query?.page) ? Number(query.page) : 0
-
-  query.limit =
-    (isSavedTreeLayout && isNumber(query.limit) ? Number(query.limit) : undefined) ||
-    collectionPreferences?.limit ||
-    collectionConfig.admin.pagination.defaultLimit
-
-  query.sort =
-    (isSavedTreeLayout ? query.sort : undefined) ||
-    collectionPreferences?.sort ||
-    (typeof collectionConfig.defaultSort === 'string' ? collectionConfig.defaultSort : undefined)
-
-  const baseFilterConstraint = await (
-    collectionConfig.admin?.baseFilter ?? collectionConfig.admin?.baseListFilter
-  )?.({
-    limit: query.limit,
-    page: query.page,
-    req,
-    sort: Array.isArray(query.sort) ? query.sort.join(',') : query.sort,
-  })
+    queryPreset,
+    queryPresetPermissions,
+  } = await getListViewQuery({ ...args, hasTreeLayout })
+  const { slug: collectionSlug } = collectionConfig
 
   let whereWithMergedSearch = mergeListSearchAndWhere({
     collectionConfig,
@@ -299,9 +189,14 @@ export const renderListView = async (
     select[collectionConfig.hierarchy.collectionSpecific.fieldName] = true
   }
 
+  const documentLayout =
+    collectionPreferences?.documentLayout === 'tree' && hasTreeLayout
+      ? 'tree'
+      : getDocumentLayout({ collectionConfig, collectionPreferences })
+
   /** Populate only the configured thumbnail relationship for flat collection grids. */
   const thumbnailFieldName =
-    collectionPreferences?.documentLayout === 'grid' && viewType !== 'hierarchy'
+    documentLayout === 'grid' && viewType !== 'hierarchy'
       ? collectionConfig.admin.useAsThumbnail
       : undefined
   const thumbnailPopulate = thumbnailFieldName
@@ -527,59 +422,12 @@ export const renderListView = async (
     req,
   })
 
-  const staticDescription =
-    typeof collectionConfig.admin.description === 'function'
-      ? collectionConfig.admin.description({ t: i18n.t })
-      : collectionConfig.admin.description
-
-  const newDocumentURL = formatAdminURL({
-    adminRoute,
-    path: `/collections/${collectionSlug}/create`,
-  })
-
-  const hasCreatePermission = permissions?.collections?.[collectionSlug]?.create
-
-  const { hasDeletePermission, hasTrashPermission } = await getDocumentPermissions({
-    collectionConfig,
-    // Empty object serves as base for computing differentiated trash/delete permissions
-    data: {},
-    req,
-  })
-
-  // Check if there's a notFound query parameter (document ID that wasn't found)
-  const notFoundDocId = typeof searchParams?.notFound === 'string' ? searchParams.notFound : null
-
-  const serverProps: ListViewServerPropsOnly = {
-    collectionConfig,
+  const { clientProps, serverProps } = await getListViewProps({
+    args,
+    collectionPreferences,
     data,
-    i18n,
+    documentLayout,
     limit: query.limit,
-    listPreferences: collectionPreferences,
-    listSearchableFields: collectionConfig.admin.listSearchableFields,
-    locale: fullLocale,
-    params,
-    payload,
-    permissions,
-    searchParams,
-    server: req.server,
-    user: userWithReadAccess,
-  }
-
-  const listViewSlots = await renderListViewSlots({
-    clientProps: {
-      collectionSlug,
-      hasCreatePermission,
-      hasDeletePermission,
-      hasTrashPermission,
-      newDocumentURL,
-      viewType,
-    },
-    collectionConfig,
-    description: staticDescription,
-    notFoundDocId,
-    payload,
-    req,
-    serverProps,
   })
 
   const isInDrawer = Boolean(drawerSlug)
@@ -608,32 +456,20 @@ export const renderListView = async (
 
   const RenderedListViewComponent = RenderServerComponent({
     clientProps: {
-      ...listViewSlots,
+      ...clientProps,
       baseFilter: baseFilterConstraint,
-      collectionSlug,
       columnState,
       currentHierarchyItem,
-      disableBulkDelete: collectionConfig.disableBulkDelete ?? disableBulkDelete,
-      disableBulkEdit: collectionConfig.disableBulkEdit ?? disableBulkEdit,
-      disableQueryPresets,
-      documentLayout,
       documentURLs,
-      enableRowSelections,
       groupedData,
-      hasCreatePermission,
-      hasDeletePermission,
-      hasTrashPermission,
       hasTreeLayout,
       hierarchyData,
       HierarchyIcon,
-      listPreferences: collectionPreferences,
-      newDocumentURL,
       queryPreset,
       queryPresetPermissions,
       renderedFilters,
       resolvedFilterOptions,
       Table,
-      viewType,
     } satisfies ListViewClientProps,
     Component: ComponentOverride ?? collectionConfig?.admin?.components?.views?.list?.Component,
     Fallback: viewType === 'hierarchy' ? HierarchyListView : DefaultListView,

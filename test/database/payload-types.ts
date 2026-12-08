@@ -92,15 +92,15 @@ export type LexicalNodes_C45F547F =
   | SerializedBlockNode<Section>;
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "LexicalNodes_E37CCFBD".
+ * via the `definition` "LexicalNodes_E04E5C7A".
  */
-export type LexicalNodes_E37CCFBD =
+export type LexicalNodes_E04E5C7A =
   | SerializedTextNode
   | SerializedTabNode
   | SerializedLineBreakNode
-  | SerializedParagraphNode<LexicalNodes_E37CCFBD>
+  | SerializedParagraphNode<LexicalNodes_E04E5C7A>
   | SerializedBlockNode<MyBlock>
-  | SerializedHeadingNode<LexicalNodes_E37CCFBD>
+  | SerializedHeadingNode<LexicalNodes_E04E5C7A>
   | {
       type: 'upload';
       /**
@@ -110,11 +110,11 @@ export type LexicalNodes_E37CCFBD =
       version?: number;
       [k: string]: unknown;
     }
-  | SerializedQuoteNode<LexicalNodes_E37CCFBD>
-  | SerializedListNode<LexicalNodes_E37CCFBD>
-  | SerializedListItemNode<LexicalNodes_E37CCFBD>
-  | SerializedAutoLinkNode<LexicalNodes_E37CCFBD, LexicalLinkFields_0A7E9EC0>
-  | SerializedLinkNode<LexicalNodes_E37CCFBD, LexicalLinkFields_0A7E9EC0>
+  | SerializedQuoteNode<LexicalNodes_E04E5C7A>
+  | SerializedListNode<LexicalNodes_E04E5C7A>
+  | SerializedListItemNode<LexicalNodes_E04E5C7A>
+  | SerializedAutoLinkNode<LexicalNodes_E04E5C7A, LexicalLinkFields_0A7E9EC0>
+  | SerializedLinkNode<LexicalNodes_E04E5C7A, LexicalLinkFields_0A7E9EC0>
   | SerializedRelationshipNode<
       | 'row-id-storage'
       | 'versioned-row-id-storage'
@@ -842,7 +842,7 @@ export interface DefaultValue {
 export interface RelationA {
   id: string;
   title?: string | null;
-  richText?: LexicalRichText<LexicalNodes_E37CCFBD> | null;
+  richText?: LexicalRichText<LexicalNodes_E04E5C7A> | null;
   createdBy?: {
     relationTo: 'users';
     value: string | User;
@@ -862,7 +862,7 @@ export interface RelationB {
   id: string;
   title?: string | null;
   relationship?: (string | null) | RelationA;
-  richText?: LexicalRichText<LexicalNodes_E37CCFBD> | null;
+  richText?: LexicalRichText<LexicalNodes_E04E5C7A> | null;
   createdBy?: {
     relationTo: 'users';
     value: string | User;

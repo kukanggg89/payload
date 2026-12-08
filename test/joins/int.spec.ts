@@ -508,6 +508,84 @@ test.suite('Joins Field', { config: './config.ts', resetBetweenTests: false }, (
     expect(findFolder?.docs[0]?._h_contents?.docs).toHaveLength(1)
   })
 
+  test('should apply relationTo conditions in polymorphic join queries per collection', async ({
+    payload,
+  }) => {
+    const folder = await payload.create({
+      collection: 'folders',
+      data: { name: 'relationToFolder' },
+      overrideAccess: true,
+    })
+    const matchingPage = await payload.create({
+      collection: 'example-pages',
+      data: { _h_folders: folder.id, title: 'match' },
+      overrideAccess: true,
+    })
+    const otherPage = await payload.create({
+      collection: 'example-pages',
+      data: { _h_folders: folder.id, title: 'other' },
+      overrideAccess: true,
+    })
+    const post = await payload.create({
+      collection: 'example-posts',
+      data: { _h_folders: folder.id, title: 'match' },
+      overrideAccess: true,
+    })
+    const poly = await payload.create({
+      collection: 'folderPoly1',
+      data: { _h_folders: folder.id },
+      overrideAccess: true,
+    })
+
+    const result = await payload.findByID({
+      id: folder.id,
+      collection: 'folders',
+      depth: 0,
+      joins: {
+        _h_contents: {
+          count: true,
+          where: {
+            or: [
+              {
+                and: [{ relationTo: { equals: 'example-pages' } }, { title: { equals: 'match' } }],
+              },
+              { relationTo: { equals: 'folderPoly1' } },
+            ],
+          },
+        },
+      },
+      overrideAccess: true,
+    })
+
+    expect(result._h_contents?.totalDocs).toBe(2)
+    expect(result._h_contents?.docs).toHaveLength(2)
+    expect(result._h_contents?.docs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ relationTo: 'example-pages', value: matchingPage.id }),
+        expect.objectContaining({ relationTo: 'folderPoly1', value: poly.id }),
+      ]),
+    )
+
+    const noTargets = await payload.findByID({
+      id: folder.id,
+      collection: 'folders',
+      depth: 0,
+      joins: {
+        _h_contents: { count: true, where: { relationTo: { equals: 'categories' } } },
+      },
+      overrideAccess: true,
+    })
+
+    expect(noTargets._h_contents?.totalDocs).toBe(0)
+    expect(noTargets._h_contents?.docs).toEqual([])
+
+    await payload.delete({ collection: 'example-pages', id: matchingPage.id, overrideAccess: true })
+    await payload.delete({ collection: 'example-pages', id: otherPage.id, overrideAccess: true })
+    await payload.delete({ collection: 'example-posts', id: post.id, overrideAccess: true })
+    await payload.delete({ collection: 'folderPoly1', id: poly.id, overrideAccess: true })
+    await payload.delete({ collection: 'folders', id: folder.id, overrideAccess: true })
+  })
+
   test('should filter joins using where query', async ({ payload }) => {
     const categoryWithPosts = await payload.findByID({
       id: category.id,

@@ -15,6 +15,9 @@ import type {
   PayloadRequest,
 } from '../../index.js'
 
+import { cascadeHierarchyDescendants } from '../cascadeHierarchyDescendants.js'
+import { handleHierarchyAssignmentsOnDelete } from '../handleHierarchyAssignmentsOnDelete.js'
+
 type Args = {
   /**
    * The name of the field that contains the parent document ID
@@ -24,7 +27,31 @@ type Args = {
 
 export const hierarchyCollectionBeforeChange =
   ({ parentFieldName }: Args): CollectionBeforeChangeHook =>
-  async ({ collection, data, operation, originalDoc, req }) => {
+  async ({ collection, data, draft, operation, originalDoc, overrideAccess, req }) => {
+    if (
+      collection.trash &&
+      operation === 'update' &&
+      !draft &&
+      data.deletedAt &&
+      !originalDoc?.deletedAt
+    ) {
+      await cascadeHierarchyDescendants({
+        id: originalDoc.id,
+        collection,
+        deletedAt: data.deletedAt,
+        overrideAccess,
+        parentFieldName,
+        req,
+      })
+      await handleHierarchyAssignmentsOnDelete({
+        id: originalDoc.id,
+        collection,
+        deletedAt: data.deletedAt,
+        overrideAccess,
+        req,
+      })
+    }
+
     // Determine the new parent ID
     const newParentID =
       data[parentFieldName] !== undefined ? data[parentFieldName] : originalDoc?.[parentFieldName]
@@ -44,8 +71,7 @@ export const hierarchyCollectionBeforeChange =
         throw new Error('Document cannot be its own parent')
       }
 
-      // Check for true circular references (loops in the chain), but allow
-      // moving into a child - that will be handled by afterChange reparenting
+      // Check for circular references, including moving into a descendant.
       await validateNoCircularReference({
         collection,
         currentDocId: originalDoc?.id,
@@ -59,8 +85,7 @@ export const hierarchyCollectionBeforeChange =
 
 /**
  * Walks up the parent chain to detect true circular references (loops).
- * Does NOT throw when moving into a child - that case is handled by afterChange
- * which will automatically reparent the child.
+ * Rejects moving a document into one of its descendants.
  */
 async function validateNoCircularReference({
   collection,
